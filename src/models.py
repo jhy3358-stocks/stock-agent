@@ -12,7 +12,7 @@ import pandas as pd
 class ExtendedQuote:
     """정규장 마감 후 시세 (src/extended_hours.py)."""
 
-    label: str  # "시간외" / "S&P500 선물" 등
+    label: str  # "시간외(애프터)" 등 세션 포함 / "S&P500 선물" 등
     change_pct: float  # 정규장 종가(지수는 정규장 마감 시점 선물 가격) 대비
     as_of: dt.datetime
     price: Optional[float] = None  # 종목 시간외 가격. 지수(선물)는 수준이 달라 쓰지 않는다

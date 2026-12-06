@@ -8,13 +8,19 @@
   선물(NQ)을 쓴다.
 - 종목은 yfinance 5분봉 prepost=True의 마지막 값을 정규장 종가와 비교한다. 정규장 마지막 봉은
   prepost=False 5분봉으로 구한다(조기 폐장일에 시각으로 거르면 13:00 이후가 정규장으로 잡힌다).
-  시간외 거래는 04:00~20:00(미 동부)뿐이라, 그 밖의 시각(예: 한국 17:00 리포트)에는 가장
-  최근 시간외 값이 거래 시각과 함께 나온다.
+  2026-12-06 21:00(미 동부)부터 나스닥·NYSE Arca 등이 23/5 거래(오버나이트 21:00~04:00,
+  프리 04:00~09:30, 정규 09:30~16:00, 애프터 16:00~20:00, 매일 20:00~21:00 휴장, 일 21:00~금
+  20:00)로 바뀌어, 한국 17:00 리포트(미 동부 03:00, 서머타임 04:00)에 오버나이트 시세가 생긴다.
+  NYSE 본 거래소는 기존 시간 그대로지만 NYSE 상장 종목도 Arca 등에서 야간에 거래된다.
+  yfinance가 오버나이트 봉을 주는지는 시작 전이라 확인하지 못했다(못 주면 가장 최근 애프터 값이
+  나온다). 마지막 봉 시각으로 세션(프리/애프터/오버나이트)을 라벨에 표시한다(session_label).
 - 지금이 정규장이면(시간외·선물 봉이 정규장 마지막 봉보다 늦지 않으면) None.
 """
 from __future__ import annotations
 
+import datetime as dt
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -23,6 +29,18 @@ from src.models import ExtendedQuote
 from src.yf_data import price_history
 
 INTRADAY = {"period": "5d", "interval": "5m"}
+ET = ZoneInfo("America/New_York")
+
+
+def session_label(as_of: dt.datetime) -> str:
+    """시간외 봉 시각(미 동부)의 세션: 04:00~09:30 프리, 09:30~20:00 애프터(정규장 봉은 여기
+    오지 않고, 조기 폐장일 13:00 이후도 애프터), 20:00~04:00 오버나이트."""
+    t = as_of.astimezone(ET).time()
+    if dt.time(4) <= t < dt.time(9, 30):
+        return "프리"
+    if dt.time(9, 30) <= t < dt.time(20):
+        return "애프터"
+    return "오버나이트"
 
 
 def _closes(ticker: str, **kwargs) -> pd.Series:
@@ -51,9 +69,10 @@ def stock_extended_quote(ticker: str, regular_close: float) -> Optional[Extended
     if regular.empty or with_ext.empty or with_ext.index[-1] <= regular.index[-1]:
         return None
     price = float(with_ext.iloc[-1])
+    as_of = with_ext.index[-1].to_pydatetime()
     return ExtendedQuote(
-        label="시간외",
+        label=f"시간외({session_label(as_of)})",
         change_pct=(price / regular_close - 1) * 100,
-        as_of=with_ext.index[-1].to_pydatetime(),
+        as_of=as_of,
         price=price,
     )

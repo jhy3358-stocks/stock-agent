@@ -25,7 +25,9 @@
   pykrx 코스피 지수 조회가 불안정해 지수는 전부 yfinance(`src/us_stocks.py` `fetch_indices`).
 - 장 마감 후(`src/extended_hours.py`): 미국 지수는 지수 선물(`config.INDEX_FUTURES` ES=F·NQ=F)의
   정규장 마감 시점 대비 등락률만(선물 가격 수준은 쓰지 않음), 미국 종목은 시간외 5분봉
-  (prepost) 마지막 값. 정규장 중엔 표시 안 함. 국내 지수는 무료 야간 시세가 없어 제외.
+  (prepost) 마지막 값. 정규장 중엔 표시 안 함. 종목은 봉 시각으로 세션(프리/애프터/오버나이트) 표시.
+  2026-12-06 21:00 ET부터 23/5 거래(오버나이트 21:00~04:00 ET) — 한국 17:00 리포트가 오버나이트
+  구간. yfinance 오버나이트 봉 제공 여부 확인 필요, 없으면 CNBC ExtendedMktQuote 보조 출처 검토. 국내 지수는 무료 야간 시세가 없어 제외.
 - 지수 카드 뉴스: 미국은 Yahoo 지수 티커 뉴스(`config.US_INDEX_NEWS_TICKERS`), 국내는 네이버
   뉴스 검색(`config.KR_INDEX_NEWS_QUERIES`, 제목에 지수명 포함 기사만). 지수 간 중복 기사 제거
   (`src/main.py` `_collect_index_news`).
@@ -38,6 +40,10 @@
   발표월의 전달을 대상월로 본다.
 - 노출 규칙(`release_phase`): 물가는 발표 주 월요일(KST)부터 예상치, 발표일·다음 날 발표치.
   실업수당(ICSA)은 발표일만 예상치. 발표치 옆에 예상치 대비 상회/하회/부합(표시 자릿수 기준).
+- 실업수당: 신규(ICSA)와 연속(CCSA, 한 주 앞선 주)을 한 카드에. FRED, 예상치는 신규만.
+- 미시간대 소비자조사(심리·기대지수, 1년·5~10년 기대인플레이션): 미시간대 홈페이지 표·본문을 파싱
+  (속보치 포함, 실패 시 확정치 CSV). 발표 일정은 ForexFactory + 홈페이지 'Next data release'를
+  캐시에 누적. 금요일 10:00 ET 발표라 `weekend_release_phase`로 미국 발표일엔 예상치, 다음 평일까지 발표치.
 - 국채 2/10/30년: CNBC 실시간 우선, 실패 시 재무부 CSV. 등락은 last와 전일 종가로 직접 계산
   (CNBC change_pct 부호 오류 사례 있음).
 - 달러 인덱스·유가·광물: yfinance 5분봉 마지막 값 + 일봉 전일 종가(근월물 선물).

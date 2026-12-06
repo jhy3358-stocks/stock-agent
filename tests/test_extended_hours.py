@@ -51,7 +51,7 @@ def test_stock_after_hours_vs_regular_close_on_half_day(monkeypatch):
     quote = eh.stock_extended_quote("NVDA", 149.27)
 
     assert quote.price == 151.0 and round(quote.change_pct, 2) == round((151.0 / 149.27 - 1) * 100, 2)
-    assert quote.label == "시간외"
+    assert quote.label == "시간외(애프터)"
 
     monkeypatch.setattr(eh, "_closes", lambda t, prepost=False: regular)
     assert eh.stock_extended_quote("NVDA", 149.27) is None  # 시간외 거래 없음
@@ -67,13 +67,24 @@ def _item(name, symbol, market, unit, extended=None):
 def test_extended_rows_and_kakao_futures_text():
     as_of = dt.datetime(2026, 11, 25, 23, 55, tzinfo=dt.timezone(dt.timedelta(hours=-5)))
     index = _item("S&P500", "^GSPC", "INDEX", "pt", eh.ExtendedQuote("S&P500 선물", 0.71, as_of))
-    stock = _item("엔비디아", "NVDA", "US", "$", eh.ExtendedQuote("시간외", -1.31, as_of, 151.22))
+    stock = _item("엔비디아", "NVDA", "US", "$", eh.ExtendedQuote("시간외(오버나이트)", -1.31, as_of, 151.22))
 
     assert "시간외(S&P500 선물) +0.71%" in _extended_row(index)
     assert "11/26 13:55 KST" in _extended_row(index)
     row = _extended_row(stock)
-    assert 'class="ext down"' in row and "시간외 $151.22 (-1.31%)" in row
+    assert 'class="ext down"' in row and "시간외(오버나이트) $151.22 (-1.31%)" in row
     assert _extended_row(_item("애플", "AAPL", "US", "$")) == ""
 
     summary = build_kakao_summary([], [], [index], "https://example.com")
     assert "S&P500+1.0%(선물+0.7%)" in summary
+
+
+def test_session_label_by_eastern_time():
+    et = eh.ET
+    assert eh.session_label(dt.datetime(2026, 12, 7, 3, 0, tzinfo=et)) == "오버나이트"  # 한국 17:00
+    assert eh.session_label(dt.datetime(2026, 12, 6, 21, 0, tzinfo=et)) == "오버나이트"
+    assert eh.session_label(dt.datetime(2026, 12, 7, 4, 0, tzinfo=et)) == "프리"
+    assert eh.session_label(dt.datetime(2026, 12, 7, 7, 30, tzinfo=et)) == "프리"  # 한국 21:30
+    assert eh.session_label(dt.datetime(2026, 12, 7, 18, 0, tzinfo=et)) == "애프터"  # 한국 08:00
+    assert eh.session_label(dt.datetime(2026, 11, 27, 14, 30, tzinfo=et)) == "애프터"  # 조기 폐장일
+    assert eh.session_label(dt.datetime(2026, 12, 7, 19, 55, tzinfo=et)) == "애프터"
