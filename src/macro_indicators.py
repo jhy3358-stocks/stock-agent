@@ -1,4 +1,4 @@
-"""투자지표(미국 물가(CPI/PPI/PCE)·국채 금리·달러 인덱스·유가·광물) 수집.
+"""투자지표(미국 물가(CPI/PPI/PCE)·실업수당·미시간대 소비자조사·국채 금리·달러 인덱스·유가·광물) 수집.
 
 - 물가(CPI/PPI/PCE): FRED 공개 CSV(API 키 불필요). 월간 지표라 가장 최근 발표월 값을 보여준다.
   BLS 발표 관행대로 전월비는 계절조정(SA), 전년비는 원계열(NSA) 시리즈로 계산한다.
@@ -13,8 +13,20 @@
     말에 발표되고, 매월 발표 때 직전 달들이 수정된다. 예상치는 ForexFactory에 근원만 있다.
 - 신규 실업수당 청구 건수: FRED ICSA(주간, 계절조정). 매주 목요일 발표되는 직전 주(토요일
   마감) 값과 전주 대비 증감, 예상치(ForexFactory)를 보여준다.
+- 연속 실업수당 청구 건수: FRED CCSA(주간, 계절조정). 신규 청구와 같은 목요일에 한 주 앞선 주
+  (예: 12/04 발표 = 신규 11/29 마감 주, 연속 11/22 마감 주) 값이 나와 신규 청구 카드에 함께 넣는다
+  (2026-12-06 추가). ForexFactory에 예상치가 없어 예상치는 없다.
+- 미시간대 소비자조사(2026-12-06 추가): 소비자심리지수(ICS), 소비자기대지수(ICE), 1년·5~10년
+  기대인플레이션. 매달 속보치(Preliminary, 보통 둘째 주 금요일)와 확정치(Final, 넷째 주 금요일)가
+  10:00(미 동부)에 나온다. FRED UMCSENT·MICH는 확정치만 한 달 늦게 올라와 쓰지 않고, 미시간대
+  홈페이지(sca.isr.umich.edu)의 발표 표(ICS·ICE의 이번 달·전월 값)와 본문 문장("Year-ahead
+  inflation expectations ... from 3.7% last month to 3.5% this month", "Long-run ...")을 읽는다.
+  기대인플레이션 문장을 못 읽으면 확정치 표(files/tbmpx1px5.csv)로 대신한다. 발표 시각은
+  ForexFactory(Prelim/Revised UoM ...)와 홈페이지 "Next data release" 안내를 컨센서스 캐시에
+  쌓아 쓰고, 예상치는 ForexFactory의 심리지수·1년 기대인플레이션만 있다.
 - 물가·실업수당은 발표일(한국 날짜) 리포트(발표 전: 예상치)와 그다음 날 리포트(발표치)에만
-  넣는다. CPI·PPI·PCE 예상치는 발표 주 월요일부터 보여준다(실업수당은 매주라 발표일만). 발표 시각은 ForexFactory 일정에서 받고(컨센서스 캐시에 함께 저장), 실업수당은 일정을
+  넣는다. 미시간대는 금요일 10:00(미 동부) 발표라 한국 시간 토요일 0시 전후에 나와 그다음 날이
+  주말(미발송)이므로, 미국 발표일 리포트(발표 전)와 발표 후 다음 평일 리포트까지 넣는다. CPI·PPI·PCE 예상치는 발표 주 월요일부터 보여준다(실업수당은 매주라 발표일만). 발표 시각은 ForexFactory 일정에서 받고(컨센서스 캐시에 함께 저장), 실업수당은 일정을
   못 받으면 목요일 08:30(미 동부)으로 본다. CPI·PPI·PCE는 일정을 못 받으면 표시하지 않는다.
 - 국채 금리(2년/10년/30년): 리포트 발송 시점의 실시간 값을 CNBC 시세(US2Y/US10Y/US30Y)로
   받는다. 국채는 아시아·유럽 시간에도 거래돼 한국 시간 08:00/17:00/21:30 어느 때든 그 시점
@@ -33,9 +45,11 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import html as html_lib
 import io
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 from zoneinfo import ZoneInfo
@@ -131,10 +145,20 @@ class ClaimsIndicator:
     next_release: Optional[dt.datetime] = None
     next_consensus: Optional[float] = None
     phase: Optional[str] = None  # InflationIndicator.phase와 같음
+    # 연속 실업수당 청구(CCSA): 신규 청구보다 한 주 앞선 주. 조회 실패 시 None
+    continuing_week_end: Optional[dt.date] = None
+    continuing: Optional[float] = None
+    continuing_prev: Optional[float] = None
 
     @property
     def change(self) -> float:
         return self.value - self.prev
+
+    @property
+    def continuing_change(self) -> Optional[float]:
+        if self.continuing is None or self.continuing_prev is None:
+            return None
+        return self.continuing - self.continuing_prev
 
     @property
     def change_pct(self) -> float:
@@ -164,10 +188,42 @@ class RateIndicator:
 
 
 @dataclass
+class MichiganLine:
+    """미시간대 소비자조사 한 줄."""
+
+    key: str  # MICHIGAN_LINES 키
+    label: str
+    value: Optional[float]
+    prev: Optional[float]  # 전월 확정치
+    unit: str  # "pt"(지수) / "%"(기대인플레이션)
+    consensus: Optional[float] = None
+
+    @property
+    def change(self) -> Optional[float]:
+        return None if self.value is None or self.prev is None else self.value - self.prev
+
+
+@dataclass
+class MichiganIndicator:
+    """미시간대 소비자조사 최근 발표분과 다음 발표 일정."""
+
+    month: dt.date  # 조사월(1일)
+    kind: str  # "prelim"(속보치) / "final"(확정치)
+    lines: List[MichiganLine]
+    release: Optional[dt.datetime] = None  # 최근 발표분 발표 시각(캐시에 있을 때)
+    next_month: Optional[dt.date] = None
+    next_kind: Optional[str] = None
+    next_release: Optional[dt.datetime] = None
+    next_consensus: Dict[str, Optional[float]] = field(default_factory=dict)
+    phase: Optional[str] = None  # InflationIndicator.phase와 같음
+
+
+@dataclass
 class MacroIndicators:
     inflation: List[InflationIndicator]
     rates: List[RateIndicator]
     claims: Optional[ClaimsIndicator] = None
+    michigan: Optional[MichiganIndicator] = None
 
 
 def _parse_fred_csv(text: str, column: str) -> List[tuple[dt.date, float]]:
@@ -296,6 +352,9 @@ FF_EVENTS = {
     "PCE Price Index m/m": ("PCE", "헤드라인"),
     "Core PCE Price Index m/m": ("PCE", "근원"),
 }
+# 미시간대 소비자조사: (제목 접두어 -> 발표 종류), (제목 본문 -> 줄 키)
+FF_UMICH_KINDS = {"Prelim": "prelim", "Revised": "final"}
+FF_UMICH_EVENTS = {"UoM Consumer Sentiment": "sentiment", "UoM Inflation Expectations": "inflation_1y"}
 CONSENSUS_CACHE_PATH = Path(__file__).resolve().parent.parent / "data" / "consensus_cache.json"
 
 
@@ -323,8 +382,35 @@ def _parse_count(text: str) -> Optional[float]:
         return None
 
 
+def _umich_key(month: dt.date, kind: str) -> str:
+    return f"{month:%Y-%m} {kind}"
+
+
+def _umich_order(key: str) -> tuple:
+    """캐시 키의 발표 순서: 같은 달이면 속보치가 확정치보다 먼저."""
+    month, _, kind = key.partition(" ")
+    return month, 0 if kind == "prelim" else 1
+
+
+def _merge_umich_event(cache: dict, event: dict) -> bool:
+    """미시간대 일정·예상치면 캐시에 넣고 True. 조사월 = 발표월."""
+    prefix, _, rest = (event.get("title") or "").partition(" ")
+    kind, key = FF_UMICH_KINDS.get(prefix), FF_UMICH_EVENTS.get(rest)
+    if event.get("country") != "USD" or not kind or not key:
+        return False
+    release = dt.datetime.fromisoformat(event["date"])
+    entry = cache.setdefault("UMich", {}).setdefault(_umich_key(release.date().replace(day=1), kind), {})
+    entry["release"] = release.isoformat()
+    forecast = _parse_percent(event.get("forecast"))
+    if forecast is not None:
+        entry[key] = forecast
+    return True
+
+
 def merge_consensus(cache: dict, events: List[dict]) -> dict:
     for event in events:
+        if _merge_umich_event(cache, event):
+            continue
         if event.get("country") == "USD" and event.get("title") == FF_CLAIMS_EVENT:
             forecast = _parse_count(event.get("forecast"))
             if forecast is not None:
@@ -359,13 +445,18 @@ def load_consensus(path: Path = CONSENSUS_CACHE_PATH) -> dict:
     events = safe_call("ForexFactory 경제 일정 조회", _ff_events, default=None)
     if events:
         cache = merge_consensus(cache, events)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-                        encoding="utf-8")
+        save_consensus(cache, path)
     return cache
 
 
+def save_consensus(cache: dict, path: Path = CONSENSUS_CACHE_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+
+
 CLAIMS_SERIES = "ICSA"
+CONTINUING_CLAIMS_SERIES = "CCSA"
 
 
 def _default_claims_release(week_end: dt.date) -> dt.datetime:
@@ -381,6 +472,11 @@ def fetch_initial_claims(today: dt.date, consensus: Optional[dict] = None) -> Op
     entries = (consensus or {}).get("Claims", {})
     cur, nxt = entries.get(week_end.isoformat(), {}), week_end + dt.timedelta(days=7)
     upcoming = entries.get(nxt.isoformat(), {})
+    continuing = safe_call(
+        "연속 실업수당 청구 조회", _fred_series, CONTINUING_CLAIMS_SERIES, today - dt.timedelta(days=60),
+        default=[],
+    )
+    (_, cont_prev), (cont_week, cont_value) = continuing[-2:] if len(continuing) >= 2 else [(None, None)] * 2
     return ClaimsIndicator(
         week_end=week_end, value=value, prev=prev,
         release=_release_time(cur) or _default_claims_release(week_end),
@@ -388,6 +484,7 @@ def fetch_initial_claims(today: dt.date, consensus: Optional[dict] = None) -> Op
         next_week_end=nxt,
         next_release=_release_time(upcoming) or _default_claims_release(nxt),
         next_consensus=upcoming.get("forecast"),
+        continuing_week_end=cont_week, continuing=cont_value, continuing_prev=cont_prev,
     )
 
 
@@ -425,6 +522,185 @@ def _claims_phase(ind: ClaimsIndicator, now: dt.datetime) -> Optional[str]:
     if release_phase(now, ind.next_release):
         return "preview"
     return "released" if release_phase(now, ind.release) == "released" else None
+
+
+UMICH_URL = "https://www.sca.isr.umich.edu/"
+UMICH_INFLATION_CSV_URL = "https://www.sca.isr.umich.edu/files/tbmpx1px5.csv"
+# 줄 키 -> (표시명, 단위)
+MICHIGAN_LINES = {
+    "sentiment": ("소비자심리지수", "pt"),
+    "expectations": ("소비자기대지수", "pt"),
+    "inflation_1y": ("1년 기대인플레이션", "%"),
+    "inflation_5y": ("5~10년 기대인플레이션", "%"),
+}
+# 홈페이지 발표 표의 행 이름 -> 줄 키
+_UMICH_TABLE_ROWS = {"Index of Consumer Sentiment": "sentiment", "Index of Consumer Expectations": "expectations"}
+# 본문 문장 시작 -> 줄 키
+_UMICH_INFLATION_SENTENCES = {
+    "inflation_1y": r"Year-ahead inflation expectations",
+    "inflation_5y": r"Long-run inflation expectations",
+}
+_UMICH_KIND_WORDS = {"preliminary": "prelim", "final": "final"}
+_NUMBER = r"(\d+(?:\.\d+)?)"
+
+
+def _http_text(url: str) -> str:
+    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=HTTP_TIMEOUT)
+    resp.raise_for_status()
+    return resp.text
+
+
+def _plain_text(page: str) -> str:
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S | re.I)
+    text = re.sub(r"<br\s*/?>", ". ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
+
+
+def _month_date(month_name: str, year: str) -> dt.date:
+    return dt.datetime.strptime(f"{month_name} {year}", "%B %Y").date()
+
+
+def _umich_table(page: str) -> Dict[str, tuple]:
+    """발표 표의 {줄 키: (이번 달, 전월)}."""
+    result = {}
+    for row in re.findall(r"<tr>(.*?)</tr>", page, flags=re.S | re.I):
+        cells = [_plain_text(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, flags=re.S | re.I)]
+        key = _UMICH_TABLE_ROWS.get(cells[0]) if cells else None
+        if key and len(cells) >= 3:
+            result[key] = (float(cells[1]), float(cells[2]))
+    return result
+
+
+def _umich_inflation_sentence(text: str, start: str) -> tuple:
+    """"... from 3.7% last month to 3.5% this month" -> (3.5, 3.7). 보합 문장("... at 3.5%")은
+    (3.5, None). 문장이 없으면 (None, None). 소수점 때문에 문장 끝은 '마침표+공백'으로 본다."""
+    match = re.search(start + r"(.*?)(?:\.\s|$)", text)
+    if not match:
+        return None, None
+    sentence = match.group(1)
+    to = re.search(r"\bto " + _NUMBER + "%", sentence)
+    frm = re.search(r"\bfrom " + _NUMBER + "%", sentence)
+    at = re.search(r"\b(?:at|of) " + _NUMBER + "%", sentence)
+    current = to or at or re.search(_NUMBER + "%", sentence)
+    return (
+        float(current.group(1)) if current else None,
+        float(frm.group(1)) if frm else None,
+    )
+
+
+def _umich_inflation_csv() -> Dict[dt.date, tuple]:
+    """확정치 표: {조사월: (1년, 5~10년)}."""
+    result = {}
+    for row in csv.reader(io.StringIO(_http_text(UMICH_INFLATION_CSV_URL))):
+        try:
+            result[_month_date(row[0].strip(), row[1].strip())] = (float(row[2]), float(row[3]))
+        except (IndexError, ValueError):
+            continue
+    return result
+
+
+def parse_umich_page(page: str) -> dict:
+    """홈페이지에서 조사월·발표 종류·표·기대인플레이션·다음 발표 일정을 뽑는다."""
+    text = _plain_text(page)
+    head = re.search(r"(Preliminary|Final) Results for ([A-Z][a-z]+) (\d{4})", text)
+    if not head:
+        raise ValueError("미시간대 홈페이지에서 발표월을 찾지 못함")
+    values = _umich_table(page)
+    for key, start in _UMICH_INFLATION_SENTENCES.items():
+        values[key] = _umich_inflation_sentence(text, start)
+    nxt = re.search(
+        r"Next data release: \w+, ([A-Z][a-z]+ \d{1,2}, \d{4}) for (Preliminary|Final) ([A-Z][a-z]+) "
+        r"data at (\d{1,2})(?::(\d{2}))?\s*(am|pm) ET",
+        text, flags=re.I,
+    )
+    next_release = None
+    if nxt:
+        day = dt.datetime.strptime(nxt.group(1), "%B %d, %Y").date()
+        hour = int(nxt.group(4)) % 12 + (12 if nxt.group(6).lower() == "pm" else 0)
+        release = dt.datetime.combine(day, dt.time(hour, int(nxt.group(5) or 0)), tzinfo=ET)
+        month = _month_date(nxt.group(3), str(day.year))
+        if month.month == 12 and day.month == 1:  # 1월 초에 나오는 전년 12월분
+            month = month.replace(year=day.year - 1)
+        next_release = (month, _UMICH_KIND_WORDS[nxt.group(2).lower()], release)
+    return {
+        "month": _month_date(head.group(2), head.group(3)),
+        "kind": _UMICH_KIND_WORDS[head.group(1).lower()],
+        "values": values,
+        "next": next_release,
+    }
+
+
+def fetch_michigan(consensus: dict) -> Optional[MichiganIndicator]:
+    parsed = parse_umich_page(_http_text(UMICH_URL))
+    month, kind, values = parsed["month"], parsed["kind"], parsed["values"]
+    entries = consensus.setdefault("UMich", {})
+    if parsed["next"]:
+        # 홈페이지 안내 일정도 캐시에 쌓아 다음 발표 후 발표 시각으로 쓴다(ForexFactory 일정이 우선)
+        nxt_month, nxt_kind, nxt_release = parsed["next"]
+        entry = entries.setdefault(_umich_key(nxt_month, nxt_kind), {})
+        if "release" not in entry:
+            entry["release"] = nxt_release.isoformat()
+            safe_call("컨센서스 캐시 저장", save_consensus, consensus, default=None)
+
+    # 기대인플레이션 문장을 못 읽은 값은 확정치 표로 채운다
+    if any(None in values.get(k, (None, None)) for k in _UMICH_INFLATION_SENTENCES):
+        table = safe_call("미시간대 기대인플레이션 표 조회", _umich_inflation_csv, default={})
+        prev_month = _add_months(month, -1)
+        for i, key in enumerate(_UMICH_INFLATION_SENTENCES):
+            cur, prev = values[key]
+            if cur is None and month in table:
+                cur = table[month][i]
+            if prev is None and prev_month in table:
+                prev = table[prev_month][i]
+            values[key] = (cur, prev)
+
+    current = entries.get(_umich_key(month, kind), {})
+    lines = [
+        MichiganLine(key, label, *values.get(key, (None, None)), unit, consensus=current.get(key))
+        for key, (label, unit) in MICHIGAN_LINES.items()
+    ]
+    if all(line.value is None for line in lines):
+        return None
+    ind = MichiganIndicator(month=month, kind=kind, lines=lines, release=_release_time(current))
+    later = sorted(
+        (k for k in entries if _umich_order(k) > (f"{month:%Y-%m}", 0 if kind == "prelim" else 1)
+         and _release_time(entries[k])),
+        key=_umich_order,
+    )
+    if later:
+        upcoming = entries[later[0]]
+        ind.next_month = dt.date.fromisoformat(later[0][:7] + "-01")
+        ind.next_kind = later[0].partition(" ")[2]
+        ind.next_release = _release_time(upcoming)
+        ind.next_consensus = {k: upcoming.get(k) for k in MICHIGAN_LINES if k in upcoming}
+    return ind
+
+
+def _next_weekday(day: dt.date) -> dt.date:
+    day += dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day += dt.timedelta(days=1)
+    return day
+
+
+def weekend_release_phase(now: dt.datetime, release: Optional[dt.datetime]) -> Optional[str]:
+    """미시간대처럼 금요일 미 동부 오전 발표라 한국 시간으로 주말에 걸치는 지표의 노출 단계.
+
+    발표 전에는 미국 발표일(=한국 날짜 기준 그 날) 리포트에, 발표 후에는 미국 발표일 다음
+    평일(한국 날짜)까지 리포트에 보인다. 금요일 발표 -> 금요일 리포트 예상치, 월요일 리포트 발표치."""
+    if release is None:
+        return None
+    day, us_day = now.astimezone(KST).date(), release.astimezone(ET).date()
+    if now < release:
+        return "preview" if us_day <= day <= release.astimezone(KST).date() else None
+    return "released" if us_day <= day <= _next_weekday(us_day) else None
+
+
+def _michigan_phase(ind: MichiganIndicator, now: dt.datetime) -> Optional[str]:
+    if weekend_release_phase(now, ind.next_release) == "preview":
+        return "preview"
+    return "released" if weekend_release_phase(now, ind.release) == "released" else None
 
 
 def _treasury_rows(year: int) -> List[dict]:
@@ -554,10 +830,16 @@ def fetch_macro_indicators(now: Optional[dt.datetime] = None) -> MacroIndicators
         claims.phase = _claims_phase(claims, now)
         if claims.phase is None:
             claims = None
+    michigan = safe_call("미시간대 소비자조사 조회", fetch_michigan, consensus, default=None)
+    if michigan is not None:
+        michigan.phase = _michigan_phase(michigan, now)
+        if michigan.phase is None:
+            michigan = None
     yields = _treasury_yields(today)
     markets = fetch_all(MARKET_TICKERS, _market_indicator, what="시장 지표", default=None)
     return MacroIndicators(
         inflation=[i for i in inflation.values() if i is not None and i.phase],
         rates=yields + [m for m in markets.values() if m is not None],
         claims=claims,
+        michigan=michigan,
     )

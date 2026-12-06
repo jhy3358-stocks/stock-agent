@@ -335,3 +335,137 @@ def test_released_card_marks_beat_or_miss_vs_consensus():
     page = build_html_report([], [], [], macro=mi.MacroIndicators([ind], []))
     assert '<td>+0.2% <span class="vs down">(하회)</span></td>' in page
     assert "<td>+0.3%</td>" in page  # 예상치 없으면 표시 안 함
+
+
+UMICH_PAGE = """<html><body><h1>Preliminary Results for December 2026</h1>
+<table id="front_table">
+<tr><td></td><td class="em">Dec</td><td>Nov</td><td>Dec</td><td>M-M</td><td>Y-Y</td></tr>
+<tr><td>Index of Consumer Sentiment</td><td class="em">55.7</td><td>51.5</td><td>52.9</td><td>+8.2%</td><td>+5.3%</td></tr>
+<tr><td>Current Economic Conditions</td><td class="em">50.8</td><td>49.4</td><td>50.4</td><td>+2.8%</td><td>+0.8%</td></tr>
+<tr><td>Index of Consumer Expectations</td><td class="em">58.8</td><td>52.9</td><td>54.6</td><td>+11.2%</td><td>+7.7%</td></tr>
+</table>
+<div class="next_release_note">Next data release: Friday, December 18, 2026 for Final December data at 10am ET</div>
+<div>Interviews were completed December 1.<br><br>Year-ahead inflation expectations ticked down from 3.7% last
+month to 3.5% this month. Still above 3.4%. Long-run inflation expectations ticked down from 3.3% last month to
+3.2%, landing at the top of the 2024 range of 2.8% to 3.2%.</div></body></html>"""
+
+
+def test_parse_umich_page_reads_table_inflation_and_next_release():
+    parsed = mi.parse_umich_page(UMICH_PAGE)
+    assert (parsed["month"], parsed["kind"]) == (dt.date(2026, 12, 1), "prelim")
+    assert parsed["values"] == {
+        "sentiment": (55.7, 51.5), "expectations": (58.8, 52.9),
+        "inflation_1y": (3.5, 3.7), "inflation_5y": (3.2, 3.3),
+    }
+    month, kind, release = parsed["next"]
+    assert (month, kind) == (dt.date(2026, 12, 1), "final")
+    assert release.astimezone(mi.KST) == _kst(2026, 12, 19, 0, 0)
+
+
+def test_umich_inflation_sentence_unchanged_wording():
+    text = "Year-ahead inflation expectations were unchanged at 4.1% this month. Next."
+    assert mi._umich_inflation_sentence(text, r"Year-ahead inflation expectations") == (4.1, None)
+    assert mi._umich_inflation_sentence(text, r"Long-run inflation expectations") == (None, None)
+
+
+def test_fetch_michigan_uses_cached_schedule_and_csv_fallback(monkeypatch):
+    page = UMICH_PAGE.replace("Long-run inflation expectations", "Long-run views")
+    monkeypatch.setattr(mi, "_http_text", lambda url: page)
+    monkeypatch.setattr(mi, "_umich_inflation_csv", lambda: {dt.date(2026, 11, 1): (3.7, 3.3)})
+    saved = []
+    monkeypatch.setattr(mi, "save_consensus", lambda cache, path=None: saved.append(True))
+    consensus = {"UMich": {"2026-12 prelim": {"release": "2026-12-04T10:00:00-05:00", "sentiment": 52.0,
+                                              "inflation_1y": 3.6}}}
+
+    ind = mi.fetch_michigan(consensus)
+
+    lines = {line.key: line for line in ind.lines}
+    assert (lines["sentiment"].value, lines["sentiment"].consensus) == (55.7, 52.0)
+    assert (lines["inflation_5y"].value, lines["inflation_5y"].prev) == (None, 3.3)  # 이번 달은 표에 아직 없음
+    assert ind.release.astimezone(mi.KST) == _kst(2026, 12, 5, 0, 0)
+    assert (ind.next_month, ind.next_kind) == (dt.date(2026, 12, 1), "final")
+    assert consensus["UMich"]["2026-12 final"] == {"release": "2026-12-18T10:00:00-05:00"}
+    assert saved
+
+
+def test_merge_consensus_umich_events():
+    events = [
+        {"title": "Prelim UoM Consumer Sentiment", "country": "USD",
+         "date": "2026-12-11T10:00:00-05:00", "forecast": "56.0"},
+        {"title": "Prelim UoM Inflation Expectations", "country": "USD",
+         "date": "2026-12-11T10:00:00-05:00", "forecast": "3.4%"},
+        {"title": "Revised UoM Consumer Sentiment", "country": "USD",
+         "date": "2026-12-23T10:00:00-05:00", "forecast": ""},
+    ]
+    assert mi.merge_consensus({}, events) == {"UMich": {
+        "2026-12 prelim": {"release": "2026-12-11T10:00:00-05:00", "sentiment": 56.0, "inflation_1y": 3.4},
+        "2026-12 final": {"release": "2026-12-23T10:00:00-05:00"},
+    }}
+
+
+def test_weekend_release_phase_friday_preview_monday_released():
+    release = dt.datetime(2026, 12, 18, 10, 0, tzinfo=mi.ET)  # 한국 12/19(토) 00:00
+    assert mi.weekend_release_phase(_kst(2026, 12, 17, 21, 30), release) is None
+    assert mi.weekend_release_phase(_kst(2026, 12, 18, 8, 0), release) == "preview"
+    assert mi.weekend_release_phase(_kst(2026, 12, 18, 21, 30), release) == "preview"
+    assert mi.weekend_release_phase(_kst(2026, 12, 21, 21, 30), release) == "released"  # 월요일
+    assert mi.weekend_release_phase(_kst(2026, 12, 22, 8, 0), release) is None
+
+
+def test_michigan_cards():
+    lines = [
+        mi.MichiganLine("sentiment", "소비자심리지수", 55.7, 51.5, "pt", consensus=52.0),
+        mi.MichiganLine("expectations", "소비자기대지수", 58.8, 52.9, "pt"),
+        mi.MichiganLine("inflation_1y", "1년 기대인플레이션", 3.5, 3.7, "%", consensus=3.6),
+        mi.MichiganLine("inflation_5y", "5~10년 기대인플레이션", 3.2, 3.3, "%"),
+    ]
+    ind = mi.MichiganIndicator(
+        dt.date(2026, 12, 1), "prelim", lines,
+        release=dt.datetime(2026, 12, 4, 10, 0, tzinfo=mi.ET), phase="released",
+    )
+    page = build_html_report([], [], [], macro=mi.MacroIndicators([], [], michigan=ind))
+    assert "미국 미시간대 소비자조사" in page and "(2026년 12월 속보치 · 12/05 00:00 KST 발표)" in page
+    assert '<th>12월 속보치</th><th>11월 확정치</th>' in page
+    assert ('<tr><th>소비자심리지수</th><td>52.0</td><td>55.7 <span class="vs up">(상회)</span></td>'
+            '<td>51.5</td><td class="up">+4.2pt</td></tr>') in page
+    assert '<td>3.5% <span class="vs down">(하회)</span></td><td>3.7%</td><td class="down">-0.2%p</td>' in page
+
+    ind.phase, ind.next_month, ind.next_kind = "preview", dt.date(2026, 12, 1), "final"
+    ind.next_release = dt.datetime(2026, 12, 18, 10, 0, tzinfo=mi.ET)
+    ind.next_consensus = {"sentiment": 55.5}
+    page = build_html_report([], [], [], macro=mi.MacroIndicators([], [], michigan=ind))
+    assert "(2026년 12월 확정치 · 12/19 00:00 KST 발표 예정)" in page
+    assert "<tr><th>소비자심리지수</th><td>55.5</td><td>55.7</td></tr>" in page
+    assert "<tr><th>소비자기대지수</th><td>-</td><td>58.8</td></tr>" in page
+
+
+def test_continuing_claims_shown_with_initial_claims(monkeypatch):
+    series = {
+        "ICSA": [(dt.date(2026, 11, 21), 191000.0), (dt.date(2026, 11, 28), 181000.0)],
+        "CCSA": [(dt.date(2026, 11, 14), 1686000.0), (dt.date(2026, 11, 21), 1730000.0)],
+    }
+    monkeypatch.setattr(mi, "_fred_series", lambda sid, start: series[sid])
+    ind = mi.fetch_initial_claims(dt.date(2026, 12, 5), {})
+    assert (ind.continuing_week_end, ind.continuing, ind.continuing_change) == (
+        dt.date(2026, 11, 21), 1730000.0, 44000.0
+    )
+
+    ind.phase = "released"
+    page = build_html_report([], [], [], macro=mi.MacroIndicators([], [], ind))
+    assert "연속 청구 1,730,000건 (+44,000건, +2.61%) · 11/21 마감 주간" in page
+    ind.phase = "preview"
+    page = build_html_report([], [], [], macro=mi.MacroIndicators([], [], ind))
+    assert "직전 연속 청구 1,730,000건" in page
+
+
+def test_claims_card_without_continuing(monkeypatch):
+    def fred(sid, start):
+        if sid == "CCSA":
+            raise ValueError("boom")
+        return [(dt.date(2026, 11, 21), 191000.0), (dt.date(2026, 11, 28), 181000.0)]
+
+    monkeypatch.setattr(mi, "_fred_series", fred)
+    ind = mi.fetch_initial_claims(dt.date(2026, 12, 5), {})
+    ind.phase = "released"
+    assert ind.continuing is None
+    assert "연속 청구" not in build_html_report([], [], [], macro=mi.MacroIndicators([], [], ind))

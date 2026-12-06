@@ -11,6 +11,7 @@ from src.macro_indicators import (
     ClaimsIndicator,
     InflationIndicator,
     MacroIndicators,
+    MichiganIndicator,
     RateIndicator,
 )
 from src.models import MarketItem
@@ -169,23 +170,89 @@ def _count(value) -> str:
     return "-" if value is None else f"{value:,.0f}건"
 
 
+def _continuing_row(ind: ClaimsIndicator, prefix: str = "") -> str:
+    """연속 실업수당 청구(CCSA) 한 줄. 조회 실패 시 빈 문자열."""
+    if ind.continuing is None:
+        return ""
+    change = ""
+    if ind.continuing_change is not None:
+        pct = (ind.continuing / ind.continuing_prev - 1) * 100
+        change = f" ({ind.continuing_change:+,.0f}건, {pct:+.2f}%)"
+    return (f'\n      <div class="row">{prefix}연속 청구 {ind.continuing:,.0f}건{change} · '
+            f'{ind.continuing_week_end:%m/%d} 마감 주간</div>')
+
+
 def _claims_card(ind: ClaimsIndicator) -> str:
-    title = '<div class="card-title">미국 신규 실업수당 청구 <span class="symbol">(ICSA)</span></div>'
+    title = '<div class="card-title">미국 실업수당 청구 <span class="symbol">(신규 ICSA · 연속 CCSA)</span></div>'
     if ind.phase == "preview":
         return f"""
     <div class="card">
       {title}
-      <div class="price">예상 {_count(ind.next_consensus)}</div>
+      <div class="price">신규 예상 {_count(ind.next_consensus)}</div>
       <div class="row">{ind.next_week_end:%m/%d} 마감 주간 · {_kst(ind.next_release)} 발표 예정</div>
-      <div class="row">직전 {_count(ind.value)} ({ind.week_end:%m/%d} 마감 주간)</div>
+      <div class="row">직전 신규 {_count(ind.value)} ({ind.week_end:%m/%d} 마감 주간)</div>{_continuing_row(ind, "직전 ")}
     </div>"""
     direction = "up" if ind.change >= 0 else "down"
     return f"""
     <div class="card {direction}">
       {title}
-      <div class="price">{ind.value:,.0f}건{_vs_consensus(ind.value, ind.consensus, -3)} <span class="change">({ind.change:+,.0f}건, {ind.change_pct:+.2f}%)</span></div>
+      <div class="price">신규 {ind.value:,.0f}건{_vs_consensus(ind.value, ind.consensus, -3)} <span class="change">({ind.change:+,.0f}건, {ind.change_pct:+.2f}%)</span></div>
       <div class="row">예상 {_count(ind.consensus)}, 전주 {ind.prev:,.0f}건</div>
-      <div class="row">{ind.week_end:%m/%d} 마감 주간 · {_kst(ind.release)} 발표</div>
+      <div class="row">{ind.week_end:%m/%d} 마감 주간 · {_kst(ind.release)} 발표</div>{_continuing_row(ind)}
+    </div>"""
+
+
+MICHIGAN_KINDS = {"prelim": "속보치", "final": "확정치"}
+
+
+def _michigan_value(value, unit: str) -> str:
+    if value is None:
+        return "-"
+    return f"{value:.1f}%" if unit == "%" else f"{value:.1f}"
+
+
+def _michigan_change(line) -> str:
+    if line.change is None:
+        return "-"
+    return f"{line.change:+.1f}%p" if line.unit == "%" else f"{line.change:+.1f}pt"
+
+
+def _michigan_card(ind: MichiganIndicator) -> str:
+    """미시간대 소비자조사. 발표 전(preview)은 예상치와 직전 발표치, 발표 후는 발표치와 전월."""
+    if ind.phase == "preview" and ind.next_release:
+        month = f"{ind.next_month.month}월 {MICHIGAN_KINDS[ind.next_kind]}"
+        last = f"{ind.month.month}월 {MICHIGAN_KINDS[ind.kind]}"
+        rows = "".join(
+            f"<tr><th>{line.label}</th>"
+            f"<td>{_michigan_value(ind.next_consensus.get(line.key), line.unit)}</td>"
+            f"<td>{_michigan_value(line.value, line.unit)}</td></tr>"
+            for line in ind.lines
+        )
+        return f"""
+    <div class="card">
+      <div class="card-title">미국 미시간대 소비자조사 <span class="symbol">({ind.next_month.year}년 {month} · {_kst(ind.next_release)} 발표 예정)</span></div>
+      <div class="table-wrap"><table class="macro">
+        <tr><th></th><th>예상치</th><th>{last}</th></tr>
+        {rows}
+      </table></div>
+    </div>"""
+    month = f"{ind.month.month}월 {MICHIGAN_KINDS[ind.kind]}"
+    prev = f"{(ind.month.month + 10) % 12 + 1}월 확정치"
+    rows = "".join(
+        f"<tr><th>{line.label}</th><td>{_michigan_value(line.consensus, line.unit)}</td>"
+        f"<td>{_michigan_value(line.value, line.unit)}{_vs_consensus(line.value, line.consensus)}</td>"
+        f"<td>{_michigan_value(line.prev, line.unit)}</td>"
+        f'<td class="{"up" if (line.change or 0) >= 0 else "down"}">{_michigan_change(line)}</td></tr>'
+        for line in ind.lines
+    )
+    released = f" · {_kst(ind.release)} 발표" if ind.release else ""
+    return f"""
+    <div class="card wide">
+      <div class="card-title">미국 미시간대 소비자조사 <span class="symbol">({ind.month.year}년 {month}{released})</span></div>
+      <div class="table-wrap"><table class="macro">
+        <tr><th></th><th>예상치</th><th>{month}</th><th>{prev}</th><th>전월 대비</th></tr>
+        {rows}
+      </table></div>
     </div>"""
 
 
@@ -256,7 +323,7 @@ METAL_LABELS = {"GC=F": "금 (oz)", "SI=F": "은 (oz)", "HG=F": "구리 (lb)", "
 
 
 def _macro_section(macro: MacroIndicators) -> str:
-    if not macro or not (macro.inflation or macro.rates or macro.claims):
+    if not macro or not (macro.inflation or macro.rates or macro.claims or macro.michigan):
         return ""
     yields = [r for r in macro.rates if r.unit == "%"]
     oil = [r for r in macro.rates if r.symbol in OIL_LABELS]
@@ -265,6 +332,7 @@ def _macro_section(macro: MacroIndicators) -> str:
     cards = "\n".join(
         [_inflation_card(i) for i in macro.inflation]
         + ([_claims_card(macro.claims)] if macro.claims else [])
+        + ([_michigan_card(macro.michigan)] if macro.michigan else [])
         + ([_rate_table_card("미국채 금리", yields, "만기", lambda y: y.name.replace("미국채 ", ""))]
            if yields else [])
         + [_rate_card(r) for r in others]
