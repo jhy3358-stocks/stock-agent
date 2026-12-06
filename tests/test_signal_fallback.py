@@ -285,7 +285,6 @@ def test_listing_price_and_analyst_target_for_new_listing(monkeypatch):
     item = _new_listing(monkeypatch, 96.0)
     line = signal.fair_value_line(item)
     assert line == "적정주가(상장가) $83.00 (괴리율 +15.7%), 목표주가(기관 6곳 평균) $120.00 (괴리율 -20.0%)"
-    assert signal.grav_readiness_line(item) is None
 
 
 def test_analyst_target_falls_back_to_yahoo_aggregate_label(monkeypatch):
@@ -318,7 +317,16 @@ def test_ant_uses_rsi50_120m_instead_of_listing_price(monkeypatch):
     assert line.startswith("적정주가(RSI50 평균가, 추세 기준·120분봉/P50 역산 평균/이력 짧음) $86.90")
     assert "상장가" not in line
     assert "목표주가(기관 6곳 평균) $120.00" in line
+
+
+def test_grav_readiness_checked_for_new_listing(monkeypatch):
+    # 신규상장(ANT)도 적자(EPS<0)면 알림 없음, 흑자 전환해 입력이 갖춰지면 알림
+    item = _ready_setup(monkeypatch, "ANT", -9.49, 263.0, None)
+    item.current_price = 126.0
     assert signal.grav_readiness_line(item) is None
+    item = _ready_setup(monkeypatch, "ANT", 0.6, 210.0, None)
+    item.current_price = 126.0
+    assert "GRAV·M-GRAV 전환 가능" in signal.grav_readiness_line(item)
 
 
 def test_ant_falls_back_to_listing_price_without_rsi50(monkeypatch):

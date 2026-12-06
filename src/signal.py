@@ -200,8 +200,9 @@ def grav_readiness_line(item: MarketItem) -> Optional[str]:
     전환 가능한 상태가 되면 리포트에 알림 한 줄을 띄운다. 아니면 None.
 
     g·beta·m_score는 사람이 조사해 config에 넣어야 실제로 GRAV·M-GRAV로 바뀐다.
+    신규상장 종목(ANT 등)도 흑자 전환 시점을 알 수 있도록 똑같이 검사한다(2026-12-06~).
     """
-    if item.market == "INDEX" or item.symbol in VALUATION or item.symbol in LISTING_PRICES:
+    if item.market == "INDEX" or item.symbol in VALUATION:
         return None
     ready = safe_call(f"{item.symbol} GRAV 전환 가능 여부 확인", grav_readiness, item, default=None)
     if ready is None:
