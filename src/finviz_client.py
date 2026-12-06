@@ -1,6 +1,7 @@
-"""Finviz 스냅샷 페이지에서 Forward P/E, Forward EPS(EPS next Y)를 스크래핑."""
+"""Finviz 스냅샷 페이지에서 Forward P/E, Forward EPS(EPS next Y), 애널리스트 평점을 스크래핑."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Optional
@@ -59,3 +60,43 @@ def fetch_forward_metrics(ticker: str) -> dict:
         "forward_pe": _parse_field(html, "Forward P/E"),
         "forward_eps": _parse_field(html, "EPS next Y"),
     }
+
+
+# 스냅샷 페이지의 애널리스트 평점 표는 같은 데이터를 JSON으로도 심어 둔다:
+# <script type="application/json" data-ssr-props="ssr-island-analyst-ratings-0">{"ratings":[...]}
+# 표 마크업(HTML)보다 이 JSON이 구조가 단순해 이것을 읽는다 (2026-11-20 확인).
+_RATINGS_JSON_RE = re.compile(
+    r'<script type="application/json" data-ssr-props="ssr-island-analyst-ratings-\d+">(.*?)</script>',
+    re.S,
+)
+
+
+def parse_analyst_ratings(html: str) -> list[dict]:
+    """[{'date': 'YYYY-MM-DD', 'firm': str, 'price_target': float|None}, ...] (최신순)."""
+    match = _RATINGS_JSON_RE.search(html)
+    if not match:
+        return []
+    try:
+        ratings = json.loads(match.group(1)).get("ratings") or []
+    except ValueError:
+        return []
+    rows = []
+    for r in ratings:
+        raw = str(r.get("priceTarget") or "")
+        # "$135" 또는 하향/상향 시 "$150 → $135" 형태 -> 마지막 값이 현재 목표주가
+        prices = re.findall(r"\d[\d,]*(?:\.\d+)?", raw)
+        target = float(prices[-1].replace(",", "")) if prices else None
+        rows.append({"date": r.get("date") or "", "firm": (r.get("firm") or "").strip(), "price_target": target})
+    return rows
+
+
+def fetch_analyst_ratings(ticker: str) -> list[dict]:
+    """Finviz 기관별 평점·목표주가. 실패 시 빈 리스트."""
+    url = f"https://finviz.com/quote.ashx?t={ticker}"
+    try:
+        resp = requests.get(url, headers=_HEADERS, timeout=10)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        logger.warning("Finviz 애널리스트 평점 조회 실패 %s: %s", ticker, e)
+        return []
+    return parse_analyst_ratings(resp.text)

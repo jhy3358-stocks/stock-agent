@@ -203,7 +203,18 @@ M_GRAV = {
 # 신규상장으로 이익·주가 이력이 없어 적정주가 모델을 못 쓰는 종목은 상장가(공모가)를
 # 적정주가로 표시하고, 애널리스트 목표주가 평균(Yahoo targetMeanPrice)을 목표주가로 함께
 # 보여준다 (src/signal.py). 상장 첫날처럼 시세가 하루치뿐이면 전일 종가 대신 이 값으로
-# 등락률을 계산한다 (src/us_stocks.py).
+# 등락률을 계산한다 (src/us_stocks.py). 단 RSI50_120M_SYMBOLS 종목(ANT)은 적정주가로 120분봉
+# RSI50 평균가를 쓰고 상장가는 그 값을 못 구할 때만 쓴다(2026-12-06~).
 LISTING_PRICES = {
     "ANT": 83.0,  # 앤트로픽: 2026-11-19 나스닥 상장, 공모가 $83
+}
+
+# 신규상장 종목 목표주가 평균에 직접 더할 기관 목표주가 (src/analyst_targets.py).
+# Yahoo·Finviz 기관별 목표주가는 자동으로 모으므로, 거기에 안 잡히는 기관(Seeking Alpha 등에서
+# 확인한 메이저 증권사 신규 커버리지)이 목표주가를 발표하면 여기에 한 줄씩 추가한다.
+# 같은 기관이 자동 수집에도 있으면 날짜가 최근인 쪽 하나만 쓴다(같은 날이면 여기 값 우선).
+# 예: {"firm": "Goldman Sachs", "price_target": 140.0, "date": "2026-12-14", "source": "Seeking Alpha"},
+ANALYST_TARGETS_MANUAL = {
+    "ANT": [
+    ],
 }

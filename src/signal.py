@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from config import LISTING_PRICES, RSI_PERIOD, VALUATION
+from src.analyst_targets import analyst_consensus
 from src.concurrency import safe_call
 from src.formatting import format_price
 from src.growth_data import RSI50_120M_SYMBOLS, growth_fair_value, item_rsi50, required_condition_text
@@ -21,7 +22,6 @@ from src.valuation import (
     m_grav_fci_fair_value,
     target_price,
 )
-from src.yf_data import yahoo_info
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ def _rsi50_valuation(item: MarketItem) -> Optional[_Valuation]:
     """RSI50 평균가 적정주가 - GRAV/M-GRAV/Growth FV(1·2단계) 모두 못 구할 때 쓴다.
 
     최근 126거래일 동안 RSI(14)가 50을 지나간 가격들의 평균(교차점이 없으면 역산
-    P50 평균, SPCX는 120분봉 RSI 기준)으로, 기업가치가 아니라 추세의 중심 가격이라 라벨에 "추세 기준"을
+    P50 평균, SPCX·ANT는 120분봉 RSI 기준)으로, 기업가치가 아니라 추세의 중심 가격이라 라벨에 "추세 기준"을
     밝혀 다른 모델과 구분한다.
     """
     result = item_rsi50(item)
@@ -142,10 +142,16 @@ def _fair_values(item: MarketItem) -> list[_Valuation]:
 
     GRAV·M-GRAV → Growth FV(1·2단계) → RSI50 평균가 순으로, 앞 단계가 하나도
     없을 때만 다음 단계로 넘어간다. 단 RSI50_ALONGSIDE_SYMBOLS 종목은 RSI50 평균가를
-    항상 뒤에 덧붙인다. 신규상장 종목(config.LISTING_PRICES)은 상장가만 쓴다.
+    항상 뒤에 덧붙인다. 신규상장 종목(config.LISTING_PRICES)은 상장가만 쓴다. 단
+    신규상장이어도 RSI50_120M_SYMBOLS 종목(ANT, 2026-12-06 요청)은 120분봉 RSI50 평균가를
+    쓰고, 분봉이 부족해 못 구할 때만 상장가로 대신한다.
     """
     listing = LISTING_PRICES.get(item.symbol)
     if listing is not None:
+        if item.symbol in RSI50_120M_SYMBOLS:
+            rsi50 = safe_call(f"{item.symbol} RSI50 평균가 계산", _rsi50_valuation, item, default=None)
+            if rsi50 is not None:
+                return [rsi50]
         return [_Valuation("상장가", listing, gap_pct(item.current_price, listing), "상장가")]
     valuations = _valuations(item)
     if valuations and item.symbol not in RSI50_ALONGSIDE_SYMBOLS:
@@ -155,15 +161,21 @@ def _fair_values(item: MarketItem) -> list[_Valuation]:
 
 
 def _analyst_target_text(item: MarketItem) -> Optional[str]:
-    """신규상장 종목에 붙이는 "목표주가(기관 평균 N명) .. (괴리율 ..%)". 조회 실패 시 None."""
-    info = yahoo_info(item.symbol)
-    target, count = info.get("targetMeanPrice"), info.get("numberOfAnalystOpinions")
-    if not target:
+    """신규상장 종목에 붙이는 "목표주가(기관 N곳 평균) .. (괴리율 ..%)". 조회 실패 시 None.
+
+    Yahoo·Finviz·직접입력(config.ANALYST_TARGETS_MANUAL) 기관 목표주가를 기관 기준으로
+    중복 제거해 평균한다. 기관별 목록이 하나도 없을 때만 Yahoo 집계 평균을 쓴다.
+    """
+    consensus = analyst_consensus(item.symbol)
+    if consensus is None:
         return None
-    label = f"기관 평균 {count}명" if count else "기관 평균"
+    if consensus.deduplicated:
+        label = f"기관 {consensus.count}곳 평균"
+    else:
+        label = f"Yahoo 컨센서스 {consensus.count}명" if consensus.count else "Yahoo 컨센서스"
     return (
-        f"목표주가({label}) {format_price(target, item.unit)} "
-        f"(괴리율 {gap_pct(item.current_price, target):+.1f}%)"
+        f"목표주가({label}) {format_price(consensus.mean, item.unit)} "
+        f"(괴리율 {gap_pct(item.current_price, consensus.mean):+.1f}%)"
     )
 
 

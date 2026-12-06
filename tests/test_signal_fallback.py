@@ -267,22 +267,63 @@ def test_rsi50_shown_alongside_grav_for_tsla(monkeypatch):
     assert line.index("적정주가(GRAV)") < line.index("적정주가(M-GRAV)") < line.index("RSI50 평균가")
 
 
+def _new_listing(monkeypatch, current_price):
+    # RSI50_120M_SYMBOLS에 없는 가상의 신규상장 종목
+    monkeypatch.setattr(signal, "LISTING_PRICES", {"NEWCO": 83.0})
+    item = _item()
+    item.symbol = "NEWCO"
+    item.current_price = current_price
+    return item
+
+
 def test_listing_price_and_analyst_target_for_new_listing(monkeypatch):
-    # 신규상장(ANT)은 상장가 $83을 적정주가로, 기관 목표주가 평균을 목표주가로 표시한다.
+    # 신규상장 종목은 상장가를 적정주가로, 기관 목표주가(중복 제거) 평균을 목표주가로 표시한다.
+    from src.analyst_targets import AnalystConsensus
+
     monkeypatch.setattr(signal, "_valuations", lambda item: (_ for _ in ()).throw(AssertionError("호출되면 안 됨")))
+    monkeypatch.setattr(signal, "analyst_consensus", lambda ticker: AnalystConsensus(120.0, 6, [], True))
+    item = _new_listing(monkeypatch, 96.0)
+    line = signal.fair_value_line(item)
+    assert line == "적정주가(상장가) $83.00 (괴리율 +15.7%), 목표주가(기관 6곳 평균) $120.00 (괴리율 -20.0%)"
+    assert signal.grav_readiness_line(item) is None
+
+
+def test_analyst_target_falls_back_to_yahoo_aggregate_label(monkeypatch):
+    from src.analyst_targets import AnalystConsensus
+
+    monkeypatch.setattr(signal, "analyst_consensus", lambda ticker: AnalystConsensus(118.93, 6, [], False))
+    item = _new_listing(monkeypatch, 83.0)
+    assert "목표주가(Yahoo 컨센서스 6명) $118.93" in signal.fair_value_line(item)
+
+
+def test_listing_price_without_analyst_target(monkeypatch):
+    monkeypatch.setattr(signal, "analyst_consensus", lambda ticker: None)
+    item = _new_listing(monkeypatch, 83.0)
+    assert signal.fair_value_line(item) == "적정주가(상장가) $83.00 (괴리율 +0.0%)"
+
+
+def test_ant_uses_rsi50_120m_instead_of_listing_price(monkeypatch):
+    # ANT는 신규상장이어도 상장가 대신 120분봉 RSI50 평균가를 쓰고, 목표주가 줄은 그대로 붙는다.
+    from src.analyst_targets import AnalystConsensus
+
+    monkeypatch.setattr(signal, "_valuations", lambda item: (_ for _ in ()).throw(AssertionError("호출되면 안 됨")))
+    monkeypatch.setattr(signal, "analyst_consensus", lambda ticker: AnalystConsensus(120.0, 6, [], True))
     monkeypatch.setattr(
-        signal, "yahoo_info", lambda ticker: {"targetMeanPrice": 120.0, "numberOfAnalystOpinions": 6}
+        signal, "item_rsi50", lambda item: Rsi50Result(float("nan"), 0, 86.9, True, timeframe="120m")
     )
     item = _item()
     item.symbol = "ANT"
     item.current_price = 96.0
     line = signal.fair_value_line(item)
-    assert line == "적정주가(상장가) $83.00 (괴리율 +15.7%), 목표주가(기관 평균 6명) $120.00 (괴리율 -20.0%)"
+    assert line.startswith("적정주가(RSI50 평균가, 추세 기준·120분봉/P50 역산 평균/이력 짧음) $86.90")
+    assert "상장가" not in line
+    assert "목표주가(기관 6곳 평균) $120.00" in line
     assert signal.grav_readiness_line(item) is None
 
 
-def test_listing_price_without_analyst_target(monkeypatch):
-    monkeypatch.setattr(signal, "yahoo_info", lambda ticker: {})
+def test_ant_falls_back_to_listing_price_without_rsi50(monkeypatch):
+    monkeypatch.setattr(signal, "analyst_consensus", lambda ticker: None)
+    monkeypatch.setattr(signal, "item_rsi50", lambda item: Rsi50Result(float("nan"), 0, float("nan"), True))
     item = _item()
     item.symbol = "ANT"
     item.current_price = 83.0
