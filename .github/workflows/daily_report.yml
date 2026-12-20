@@ -42,6 +42,7 @@ jobs:
           NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
           KAKAO_NEW_TOKEN_FILE: ${{ runner.temp }}/new_kakao_refresh_token.txt
           REPORT_FORCE: ${{ inputs.force }}
+          REPORT_SNAPSHOT_FILE: ${{ runner.temp }}/report_snapshot.json
         run: python -m src.main
 
       # 카카오가 access_token 갱신 시 refresh_token을 새로 발급(로테이션)하면
@@ -80,7 +81,9 @@ jobs:
             gh issue create --repo "${{ github.repository }}" --title "⚠️ Daily Stock Report 발송 실패" --body "$BODY"
           fi
 
+      # 카카오 발송이 실패해도 이미 생성된 리포트 페이지·캐시는 반영한다.
       - name: Commit updated report page
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -100,3 +103,39 @@ jobs:
           done
           echo "Failed to push after retries"
           exit 1
+
+      # 유튜브 쇼츠(youtube/): 리포트 데이터 스냅샷으로 영상을 만들어 업로드한다. 발송 구간 밖이라
+      # 스냅샷이 없으면 건너뛴다. 쇼츠가 실패해도 리포트·카카오 발송 결과에는 영향이 없도록
+      # continue-on-error로 두고, 실패는 실행 요약의 경고로만 남긴다.
+      - name: Make and upload YouTube Short
+        id: short
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SNAPSHOT: ${{ runner.temp }}/report_snapshot.json
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_PRIVACY: ${{ vars.YOUTUBE_PRIVACY }}
+        run: |
+          if [ ! -s "$SNAPSHOT" ]; then
+            echo "리포트 스냅샷 없음, 쇼츠 건너뜀"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk > /dev/null
+          pip install -q -r youtube/requirements.txt
+          python -m youtube.make_short --snapshot "$SNAPSHOT" --out "$RUNNER_TEMP/short"
+
+      - name: Warn if YouTube Short failed
+        if: ${{ steps.short.outcome == 'failure' }}
+        run: echo "::warning::유튜브 쇼츠 생성/업로드에 실패했습니다. 'Make and upload YouTube Short' 단계 로그를 확인하세요."
+
+      - name: Keep Short video as artifact
+        if: ${{ steps.short.outcome != 'skipped' && !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: youtube-short
+          path: ${{ runner.temp }}/short/*.mp4
+          if-no-files-found: ignore
+          retention-days: 3

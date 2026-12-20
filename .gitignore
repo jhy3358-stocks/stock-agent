@@ -6,3 +6,5 @@ __pycache__/
 venv/
 .DS_Store
 .claude/
+.youtube_token.json
+youtube/output/

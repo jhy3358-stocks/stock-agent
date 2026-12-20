@@ -19,6 +19,7 @@ from config import (
     US_INDEX_NEWS_TICKERS,
     US_STOCKS,
 )
+from src.concurrency import safe_call
 from src.dart_client import get_recent_disclosures_for_stocks
 from src.html_report import build_html_report
 from src.kakao_client import send_summary
@@ -34,6 +35,7 @@ from src.report import build_kakao_summary, build_report_sections
 from src.sec_client import get_recent_filings_for_tickers
 from src.us_stocks import fetch_all_us_stocks, fetch_indices
 from src.valuation import prefetch_valuation_inputs
+from youtube.snapshot import save_snapshot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -180,6 +182,14 @@ def main() -> None:
         encoding="utf-8",
     )
     logger.info("HTML 리포트 생성 완료: %s", DOCS_DIR / "index.html")
+
+    # 유튜브 쇼츠용 데이터 스냅샷(youtube/). 워크플로가 경로를 줄 때만 저장한다.
+    snapshot_file = os.environ.get("REPORT_SNAPSHOT_FILE")
+    if snapshot_file:
+        safe_call(
+            "쇼츠용 스냅샷 저장", save_snapshot, snapshot_file,
+            kr_stocks, us_stocks, indices, macro, _resolve_report_page_url(), default=None,
+        )
 
     rest_api_key = os.environ.get("KAKAO_REST_API_KEY")
     refresh_token = os.environ.get("KAKAO_REFRESH_TOKEN")

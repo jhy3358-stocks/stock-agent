@@ -65,8 +65,17 @@
 - Target P/E는 네이버페이 증권 컨센서스(`src/naver_finance_client.py`)에
   코리아 디스카운트(`config.KOREA_DISCOUNT`) 적용. 베타 기준 지수는 코스피.
 
+## 유튜브 쇼츠 (`youtube/`, 2026-12-20 추가)
+
+- 리포트마다 같은 데이터로 세로 쇼츠를 만들어 YouTube Data API로 업로드(`python -m youtube.make_short`).
+  `src/main.py`가 `REPORT_SNAPSHOT_FILE`에 스냅샷 JSON을 남기고, 워크플로 다음 단계가 그것만 읽는다
+  (재조회 없음). 쇼츠 단계는 `continue-on-error`.
+- 음성 edge-tts, 그림 Pillow(한글 폰트: CI는 apt `fonts-noto-cjk`), 조립 ffmpeg. 업로드는 requests 직접 호출,
+  시크릿 `YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN`, 공개 범위 저장소 변수 `YOUTUBE_PRIVACY`.
+- 공개 영상이라 시세·등락·발표치만 넣고 적정주가·매매 신호는 넣지 않는다. 설정·제약은 `youtube/README.md`.
+
 ## 작업 원칙
 
 - 적정주가·지표 공식은 요청한 대로만 바꾸고, 해석이 갈리면 먼저 묻는다.
-- 시크릿(`.env`, `.kakao_token.json`)과 참고용 파일(`ndx_m_score.csv`, `m_score_by_stock.*`)은
+- 시크릿(`.env`, `.kakao_token.json`, `.youtube_token.json`)과 참고용 파일(`ndx_m_score.csv`, `m_score_by_stock.*`)은
   커밋하지 않는다.

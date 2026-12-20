@@ -1,0 +1,348 @@
+{
+ "_note": "미리보기용 예시 데이터 (실제 시세 아님)",
+ "generated_at": "2026-12-21T17:05:00+09:00",
+ "report_url": "https://example.github.io/stock-agent/",
+ "indices": [
+  {
+   "name": "S&P500",
+   "symbol": "^GSPC",
+   "price": 6850.12,
+   "unit": "pt",
+   "change_pct": 0.52,
+   "extended": {
+    "label": "S&P500 선물",
+    "change_pct": 0.21,
+    "price": null
+   }
+  },
+  {
+   "name": "나스닥",
+   "symbol": "^IXIC",
+   "price": 23110.4,
+   "unit": "pt",
+   "change_pct": -0.31,
+   "extended": {
+    "label": "나스닥100 선물",
+    "change_pct": -0.12,
+    "price": null
+   }
+  },
+  {
+   "name": "코스피",
+   "symbol": "^KS11",
+   "price": 4102.55,
+   "unit": "pt",
+   "change_pct": 1.23,
+   "extended": null
+  },
+  {
+   "name": "코스닥",
+   "symbol": "^KQ11",
+   "price": 912.3,
+   "unit": "pt",
+   "change_pct": -0.48,
+   "extended": null
+  }
+ ],
+ "us_stocks": [
+  {
+   "name": "애플",
+   "symbol": "AAPL",
+   "price": 241.3,
+   "unit": "$",
+   "change_pct": 0.82,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.27,
+    "price": 241.3
+   }
+  },
+  {
+   "name": "아마존닷컴",
+   "symbol": "AMZN",
+   "price": 228.1,
+   "unit": "$",
+   "change_pct": -1.12,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": -0.37,
+    "price": 228.1
+   }
+  },
+  {
+   "name": "브로드컴",
+   "symbol": "AVGO",
+   "price": 352.4,
+   "unit": "$",
+   "change_pct": 2.41,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.8,
+    "price": 352.4
+   }
+  },
+  {
+   "name": "알파벳 A",
+   "symbol": "GOOGL",
+   "price": 198.7,
+   "unit": "$",
+   "change_pct": 0.15,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.05,
+    "price": 198.7
+   }
+  },
+  {
+   "name": "메타 플랫폼스",
+   "symbol": "META",
+   "price": 712.5,
+   "unit": "$",
+   "change_pct": -0.44,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": -0.15,
+    "price": 712.5
+   }
+  },
+  {
+   "name": "마이크로소프트",
+   "symbol": "MSFT",
+   "price": 478.2,
+   "unit": "$",
+   "change_pct": 0.31,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.1,
+    "price": 478.2
+   }
+  },
+  {
+   "name": "엔비디아",
+   "symbol": "NVDA",
+   "price": 182.6,
+   "unit": "$",
+   "change_pct": 3.05,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 1.02,
+    "price": 182.6
+   }
+  },
+  {
+   "name": "테슬라",
+   "symbol": "TSLA",
+   "price": 401.9,
+   "unit": "$",
+   "change_pct": -2.37,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": -0.79,
+    "price": 401.9
+   }
+  },
+  {
+   "name": "마이크론",
+   "symbol": "MU",
+   "price": 168.2,
+   "unit": "$",
+   "change_pct": 4.12,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 1.37,
+    "price": 168.2
+   }
+  },
+  {
+   "name": "SK하이닉스(나스닥)",
+   "symbol": "SKHY",
+   "price": 52.3,
+   "unit": "$",
+   "change_pct": 1.9,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.63,
+    "price": 52.3
+   }
+  },
+  {
+   "name": "스페이스X",
+   "symbol": "SPCX",
+   "price": 88.4,
+   "unit": "$",
+   "change_pct": -0.8,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": -0.27,
+    "price": 88.4
+   }
+  },
+  {
+   "name": "앤트로픽",
+   "symbol": "ANT",
+   "price": 91.2,
+   "unit": "$",
+   "change_pct": 0.6,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.2,
+    "price": 91.2
+   }
+  },
+  {
+   "name": "일라이릴리",
+   "symbol": "LLY",
+   "price": 905.1,
+   "unit": "$",
+   "change_pct": -0.21,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": -0.07,
+    "price": 905.1
+   }
+  },
+  {
+   "name": "코스트코",
+   "symbol": "COST",
+   "price": 1012.4,
+   "unit": "$",
+   "change_pct": 0.05,
+   "extended": {
+    "label": "시간외(프리)",
+    "change_pct": 0.02,
+    "price": 1012.4
+   }
+  }
+ ],
+ "kr_stocks": [
+  {
+   "name": "삼성전자",
+   "symbol": "005930",
+   "price": 98500,
+   "unit": "원",
+   "change_pct": 1.55,
+   "extended": null
+  },
+  {
+   "name": "SK하이닉스",
+   "symbol": "000660",
+   "price": 612000,
+   "unit": "원",
+   "change_pct": 2.86,
+   "extended": null
+  },
+  {
+   "name": "현대차",
+   "symbol": "005380",
+   "price": 241500,
+   "unit": "원",
+   "change_pct": -0.62,
+   "extended": null
+  }
+ ],
+ "rates": [
+  {
+   "name": "미국채 2년",
+   "symbol": "2 Yr",
+   "value": 3.512,
+   "prev": 3.531,
+   "unit": "%",
+   "change_pct": -0.5380911922968079,
+   "change_bp": -1.9000000000000128
+  },
+  {
+   "name": "미국채 10년",
+   "symbol": "10 Yr",
+   "value": 4.123,
+   "prev": 4.098,
+   "unit": "%",
+   "change_pct": 0.6100536847242655,
+   "change_bp": 2.5000000000000355
+  },
+  {
+   "name": "미국채 30년",
+   "symbol": "30 Yr",
+   "value": 4.702,
+   "prev": 4.69,
+   "unit": "%",
+   "change_pct": 0.2558635394456221,
+   "change_bp": 1.1999999999999567
+  },
+  {
+   "name": "달러 인덱스",
+   "symbol": "DX-Y.NYB",
+   "value": 98.42,
+   "prev": 98.55,
+   "unit": "pt",
+   "change_pct": -0.13191273465245068,
+   "change_bp": -12.999999999999545
+  },
+  {
+   "name": "WTI 유가",
+   "symbol": "CL=F",
+   "value": 61.2,
+   "prev": 60.4,
+   "unit": "$",
+   "change_pct": 1.324503311258285,
+   "change_bp": 80.00000000000043
+  },
+  {
+   "name": "브렌트유",
+   "symbol": "BZ=F",
+   "value": 65.1,
+   "prev": 64.5,
+   "unit": "$",
+   "change_pct": 0.9302325581395321,
+   "change_bp": 59.99999999999943
+  },
+  {
+   "name": "금",
+   "symbol": "GC=F",
+   "value": 4310.5,
+   "prev": 4290.1,
+   "unit": "$",
+   "change_pct": 0.47551339129623393,
+   "change_bp": 2039.9999999999636
+  },
+  {
+   "name": "은",
+   "symbol": "SI=F",
+   "value": 58.2,
+   "prev": 57.1,
+   "unit": "$",
+   "change_pct": 1.9264448336252293,
+   "change_bp": 110.00000000000014
+  },
+  {
+   "name": "구리",
+   "symbol": "HG=F",
+   "value": 5.12,
+   "prev": 5.15,
+   "unit": "$",
+   "change_pct": -0.5825242718446644,
+   "change_bp": -3.000000000000025
+  },
+  {
+   "name": "백금",
+   "symbol": "PL=F",
+   "value": 1610.0,
+   "prev": 1598.0,
+   "unit": "$",
+   "change_pct": 0.7509386733416834,
+   "change_bp": 1200.0
+  }
+ ],
+ "events": [
+  {
+   "title": "미국 CPI 발표",
+   "subtitle": "11월분",
+   "lines": [
+    "헤드라인 전월비 +0.3% · 예상 +0.2% 상회",
+    "헤드라인 전년비 +2.9%",
+    "근원 전월비 +0.2% · 예상 +0.2% 부합",
+    "근원 전년비 +3.0%"
+   ],
+   "narration": "미국 11월 CPI는 헤드라인 전월비 0.3%, 예상치 상회, 근원 전월비 0.2%, 예상치 부합입니다."
+  }
+ ]
+}
